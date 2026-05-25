@@ -10,6 +10,8 @@ import json
 import glob
 import re
 
+from icontract import require, ensure
+
 def _get_table():
     try:
         from casacore.tables import table
@@ -42,6 +44,15 @@ class ScanResult:
     json_sel: str
     selected_sbs: List[str]
 
+@require(lambda l1_dir: Path(l1_dir).exists(),
+         "l1_dir must exist")
+@require(lambda l1_dir, pattern: any(Path(l1_dir).glob(pattern)),
+         "l1_dir must contain at least one matching MS file")
+@require(lambda freq_range_mhz: freq_range_mhz is None or (
+    len(freq_range_mhz) == 2 and freq_range_mhz[0] < freq_range_mhz[1]
+), "freq_range_mhz must be None or (fmin, fmax) with fmin < fmax")
+@ensure(lambda result: result[1].n_ok + result[1].n_bad == result[1].n_total,
+        "n_ok + n_bad must equal n_total")
 def scan_sb_freq(
     l1_dir: str | Path,
     workdir: str | Path,
@@ -311,6 +322,10 @@ def list_event_dirs_by_date(base, year, month, day, suffix):
     dd = f"{int(day):02d}"
     return sorted(glob.glob(str(base / yy / mm / f"{yy}{mm}{dd}_*_{suffix}")))
 
+@require(lambda casa_event_dirs: len(casa_event_dirs) > 0,
+         "Must have at least one calibrator candidate")
+@ensure(lambda result, casa_event_dirs: result in [str(x) for x in casa_event_dirs],
+        "Result must be one of the input candidates — not an invented path")
 def pick_closest_calibrator(sun_event_dir, casa_event_dirs):
     """
     Default strategy: choose calibrator whose end time is closest BEFORE Sun start;
@@ -352,6 +367,8 @@ def pick_closest_calibrator(sun_event_dir, casa_event_dirs):
     scored.sort(key=lambda x: x[0])
     return scored[0][1] if scored else None
 
+@ensure(lambda result, casa_event_dirs: len(result[0]) + len(result[1]) == len(casa_event_dirs),
+        "Every candidate must appear in exactly one of before/after")
 def split_casa_candidates_relative_to_sun(sun_event_dir, casa_event_dirs):
     """
     Split CASA candidates into (before_list, after_list) relative to SUN start time.
